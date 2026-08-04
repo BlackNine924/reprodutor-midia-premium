@@ -1,0 +1,25 @@
+# Logs e arquivos de runtime
+node_modules/
+dist/
+*.log
+.DS_Store
+Thumbs.db
+
+# Cookies e arquivos confidenciais
+cookies.txt
+pc-helper/cookies.txt
+
+# Arquivos temporários de mídia e downloads do PC-Helper
+pc-helper/downloads/
+pc-helper/*.mp4
+pc-helper/*.webm
+pc-helper/*.m4a
+pc-helper/*.vtt
+pc-helper/*.jpg
+pc-helper/*.webp
+pc-helper/yt-dlp.exe
+
+# Scripts temporários de teste local
+mobile-app/test-browser.cjs
+mobile-app/test-browser.js
+pc-helper/test-lyrics.js
