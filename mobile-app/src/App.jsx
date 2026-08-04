@@ -436,7 +436,16 @@ export default function App() {
   const lyricLineAtiva = useRef(null);
 
   // Helper PC
-  const ipPadrao = localStorage.getItem('helper_ip') || window.location.hostname || 'localhost';
+  const getInitialHelperIp = () => {
+    const saved = localStorage.getItem('helper_ip');
+    if (saved) return saved;
+    const host = window.location.hostname;
+    if (host && host !== 'localhost' && !host.includes('pages.dev') && !host.includes('trycloudflare.com') && /^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+      return host;
+    }
+    return '';
+  };
+  const ipPadrao = getInitialHelperIp();
   const [helperIp, setHelperIp] = useState(ipPadrao);
   const [helperStatus, setHelperStatus] = useState('checking');
   const [youtubeUrl, setYoutubeUrl] = useState('');
@@ -1120,14 +1129,35 @@ export default function App() {
     e.target.value = '';
   };
 
+  const formatHelperUrl = (ipOrUrl, endpoint) => {
+    if (!ipOrUrl) return endpoint;
+    let base = String(ipOrUrl).trim();
+    if (!base) return endpoint;
+
+    if (base.startsWith('http://') || base.startsWith('https://')) {
+      base = base.replace(/\/+$/, '');
+      return `${base}${endpoint}`;
+    }
+
+    if (base.includes(':')) {
+      return `http://${base}${endpoint}`;
+    }
+
+    if (base.includes('trycloudflare.com') || base.includes('pages.dev')) {
+      return `https://${base}${endpoint}`;
+    }
+
+    return `http://${base}:3001${endpoint}`;
+  };
+
   const fetchApi = async (endpoint, options = {}) => {
     try {
       const res = await fetch(endpoint, options);
       if (res.ok) return res;
     } catch {}
     if (helperIp) {
-      const directUrl = `http://${helperIp}:3001${endpoint}`;
-      return await fetch(directUrl, options);
+      const targetUrl = formatHelperUrl(helperIp, endpoint);
+      return await fetch(targetUrl, options);
     }
     throw new Error('Falha ao conectar com o PC Helper');
   };
@@ -1143,28 +1173,44 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: youtubeUrl, type: dlType }),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.jobId) {
         setYoutubeUrl('');
         monitorarJob(data.jobId);
       } else {
-        setImportMsg('Falha ao iniciar download.');
+        setImportMsg('Falha ao iniciar download no PC.');
       }
-    } catch {
+    } catch (err) {
+      console.error('Erro ao iniciar download:', err);
       setImportMsg('Erro de comunicação com o PC.');
     }
   };
 
   const monitorarJob = (jobId) => {
     setImportMsg('Baixando vídeo/áudio no PC...');
+    let falhasConsecutivas = 0;
+
     const interval = setInterval(async () => {
       try {
         const res = await fetchApi(`/api/download-status?jobId=${jobId}`);
+        if (!res || !res.ok) {
+          falhasConsecutivas++;
+          if (falhasConsecutivas > 10) {
+            clearInterval(interval);
+            setImportMsg('Perda de conexão com o PC Helper durante o download.');
+            setDlJob(null);
+          }
+          return;
+        }
+
+        falhasConsecutivas = 0;
         const job = await res.json();
         setDlJob(job);
+
         if (job.status === 'completed') {
           clearInterval(interval);
-          setImportMsg('Baixando mídias e thumbnail...');
+          setImportMsg('Transferindo mídia e capa para o dispositivo...');
 
           const fileRes = await fetchApi(`/api/download-file?jobId=${jobId}`);
           const rawBlob = await fileRes.blob();
@@ -1194,21 +1240,24 @@ export default function App() {
           await salvarMidia(novaTrack);
           setDlJob(null);
           await carregarBiblioteca();
-          // Auto-busca letra no Letras.mus.br após download
           buscarLetraAutomatica(novaTrack);
           setImportMsg('Mídia salva na biblioteca com sucesso!');
           setTimeout(() => setImportMsg(''), 4000);
         } else if (job.status === 'failed') {
           clearInterval(interval);
-          setImportMsg(`Falha: ${job.error}`);
+          setImportMsg(`Falha: ${job.error || 'Erro no download pelo PC'}`);
           setTimeout(() => { setDlJob(null); setImportMsg(''); }, 6000);
         }
-      } catch {
-        clearInterval(interval);
-        setImportMsg('Erro ao monitorar download.');
-        setDlJob(null);
+      } catch (e) {
+        console.error('Erro no monitoramento:', e);
+        falhasConsecutivas++;
+        if (falhasConsecutivas > 10) {
+          clearInterval(interval);
+          setImportMsg('Perda de conexão contínua com o PC.');
+          setDlJob(null);
+        }
       }
-    }, 1500);
+    }, 2000);
   };
 
   const excluir = async (id, e) => {
