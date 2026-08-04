@@ -62,6 +62,29 @@ function getLocalIp() {
   return 'localhost';
 }
 
+// Rota para extrair URLs de uma playlist do YouTube
+app.post('/api/parse-playlist', async (req, res) => {
+  const { url } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL obrigatória' });
+  try {
+    const args = [
+      '--flat-playlist',
+      '--dump-single-json',
+      '--force-ipv4',
+      url
+    ];
+    const proc = spawn(YT_DLP_PATH, args);
+    let output = '';
+    proc.stdout.on('data', d => output += d.toString());
+    await new Promise(r => proc.on('close', r));
+    const data = JSON.parse(output);
+    const urls = (data.entries || []).map(e => e.url ? (e.url.startsWith('http') ? e.url : `https://www.youtube.com/watch?v=${e.url}`) : `https://www.youtube.com/watch?v=${e.id}`);
+    res.json({ urls: urls.filter(Boolean) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Inicia download
 app.post('/api/download-start', async (req, res) => {
   const { url, type } = req.body;
@@ -242,15 +265,19 @@ function cleanVtt(vttContent) {
         inCue = false;
         currentCueLines = [];
       } else {
-        // Limpa timestamps de karaoke interno <00:00:00.000>
+        // Limpa timestamps de karaoke interno <00:00:00.000> e meta-dados de alinhamento VTT (align:start position:0%)
         let clean = line
           .replace(/<\d{2}:\d{2}(?::\d{2})?\.\d{3}>/g, '')
+          .replace(/\b(align|position|line|size|region):[^\s]+/gi, '')
           .replace(/&gt;/g, '>')
           .replace(/&lt;/g, '<')
           .replace(/&amp;/g, '&')
           .replace(/&nbsp;/g, ' ')
+          .replace(/\s+/g, ' ')
           .trim();
-        if (clean) currentCueLines.push(clean);
+        if (clean && !/^\d{2}:\d{2}(?::\d{2})?\.\d{3}/.test(clean)) {
+          currentCueLines.push(clean);
+        }
       }
     }
   }

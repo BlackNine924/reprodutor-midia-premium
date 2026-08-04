@@ -792,9 +792,9 @@ body {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  width: 220px;
+  width: auto;
   max-width: 220px;
-  flex-shrink: 0;
+  flex-shrink: 1;
   overflow: hidden;
 }
 
@@ -802,8 +802,9 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100px;
-  flex-shrink: 0;
+  width: 90px;
+  max-width: 90px;
+  flex-shrink: 1;
 }
 
 /* ─────────────────────────────────────────────
